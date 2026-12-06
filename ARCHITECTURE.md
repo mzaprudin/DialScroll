@@ -170,7 +170,7 @@ Setters validate input and publish the new runtime value only after `settings_sa
 
 ## USB diagnostics
 
-The product image enables USB CDC only while VBUS is present. Logging starts disabled, with runtime source filters at `LOG_LEVEL_NONE`. A serial terminal at `115200 8N1` can send individual bytes; CR/LF is optional and ignored.
+The product image enables USB CDC only while VBUS is present. Background logging starts disabled, with runtime source filters at `LOG_LEVEL_NONE`. USB configuration activates the UART output backend for raw command replies; `CONFIG_LOG_PRINTK=y` keeps replies and logs in one serialized stream. `D` and `d` change the source filters rather than disabling the reply channel. A single queued message wakes the output thread, so acknowledgements do not wait for a batch of logs. A serial terminal at `115200 8N1` can send individual bytes; CR/LF is optional and ignored.
 
 | Byte | Product-image action |
 |---|---|
@@ -184,7 +184,7 @@ The product image enables USB CDC only while VBUS is present. Logging starts dis
 | `S` | Cycle sensitivity 100% → 75% → 50% → 25% → 100% and save; `h` and `D` show the current percentage |
 | `U` | Enter UF2 bootloader after a 50-ms delay (`GPREGRET = 0x57`, cold reset) |
 
-Settings commands work with logging disabled. Disconnecting USB disables logs and the USB controller, purges queued commands and leaves BLE scrolling under its normal connection rules. Diagnostic enablement resets on USB removal; persistent settings survive power cycles.
+Help and all command acknowledgements work with logging disabled: `h` responds immediately after connecting, before `D`, and after `d`; `d` also acknowledges its own completion. Disconnecting USB disables logs, the output backend and the USB controller, purges queued commands and leaves BLE scrolling under its normal connection rules. Diagnostic enablement resets on USB removal; persistent settings survive power cycles.
 
 Dedicated profiles enable USB/logging from startup. `-Diagnostic` runs the encoder without BLE; `-DiagnosticBle` includes BLE and its connection gate. These profiles use streaming logs rather than the product byte-command interface. `-EncoderStartupDiagnostic` waits for any byte and captures up to 1024 samples during the first 50 ms of sensor power. CSV sample output is deferred until power-off; read-error diagnostics may be logged during capture.
 

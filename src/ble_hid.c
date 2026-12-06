@@ -215,15 +215,15 @@ static int advertising_start(void)
 	int err;
 
 	if (!atomic_cas(&advertising, 0, 1)) {
-		printk("bt_le_adv_start: already active\r\n");
+		LOG_DBG("bt_le_adv_start: already active");
 		return -EALREADY;
 	}
 
-	printk("bt_le_adv_start: calling\r\n");
+	LOG_DBG("bt_le_adv_start: calling");
 	err = bt_le_adv_start(BT_LE_ADV_CONN_FAST_2,
 			      advertising_data, ARRAY_SIZE(advertising_data),
 			      scan_response_data, ARRAY_SIZE(scan_response_data));
-	printk("bt_le_adv_start: %d\r\n", err);
+	LOG_DBG("bt_le_adv_start: %d", err);
 	if (err < 0) {
 		atomic_set(&advertising, 0);
 		LOG_ERR("BLE advertising failed: %d", err);

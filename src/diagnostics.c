@@ -61,7 +61,7 @@ static void diagnostic_snapshot_print(void)
 	battery_diagnostic_print();
 }
 
-static int diagnostic_log_enable(void)
+static int diagnostic_log_enable(uint32_t level)
 {
 	if (diagnostic_log_backend == NULL) {
 		return -ENODEV;
@@ -70,11 +70,11 @@ static int diagnostic_log_enable(void)
 	if (!diagnostic_log_backend->cb->initialized) {
 		log_backend_init(diagnostic_log_backend);
 	}
-	if (!log_backend_is_active(diagnostic_log_backend)) {
-		log_backend_enable(diagnostic_log_backend,
-				   diagnostic_log_backend->cb->ctx,
-				   LOG_LEVEL_INF);
-	}
+	/* Keep raw printk replies in the same serialized output stream. Level
+	 * NONE suppresses LOG_* messages without suppressing command replies.
+	 */
+	log_backend_enable(diagnostic_log_backend,
+			   diagnostic_log_backend->cb->ctx, level);
 
 	return 0;
 }
@@ -85,7 +85,7 @@ static void diagnostic_enable(void)
 		return;
 	}
 
-	int err = diagnostic_log_enable();
+	int err = diagnostic_log_enable(LOG_LEVEL_INF);
 
 	if (err < 0) {
 		printk("\r\nDiagnostics could not start: log backend error %d\r\n",
@@ -193,13 +193,21 @@ static void diagnostic_sensitivity_cycle(void)
 
 static void diagnostic_disable(bool acknowledge)
 {
-	if (acknowledge) {
-		printk("\r\n=== blescroll diagnostics disabled ===\r\n");
-	}
 	atomic_set(&diagnostic_enabled, 0);
 
 	if ((diagnostic_log_backend != NULL) &&
 	    log_backend_is_active(diagnostic_log_backend)) {
+		(void)diagnostic_log_enable(LOG_LEVEL_NONE);
+	}
+	if (acknowledge) {
+		printk("\r\n=== blescroll diagnostics disabled ===\r\n");
+	}
+}
+
+static void diagnostic_output_disable(void)
+{
+	diagnostic_disable(false);
+	if (diagnostic_log_backend != NULL) {
 		log_backend_disable(diagnostic_log_backend);
 	}
 }
@@ -227,7 +235,7 @@ static void diagnostic_command_work_handler(struct k_work *work)
 		 * removed. Never reactivate diagnostics after USB has gone away.
 		 */
 		if (!atomic_get(&usb_configured) || !vbus_is_present()) {
-			diagnostic_disable(false);
+			diagnostic_output_disable();
 			continue;
 		}
 
@@ -309,7 +317,7 @@ static void diagnostic_usb_message(struct usbd_context *const context,
 		break;
 
 	case USBD_MSG_VBUS_REMOVED:
-		diagnostic_disable(false);
+		diagnostic_output_disable();
 		atomic_set(&usb_configured, 0);
 		uart_irq_rx_disable(diagnostic_uart);
 		k_msgq_purge(&diagnostic_command_queue);
@@ -320,9 +328,13 @@ static void diagnostic_usb_message(struct usbd_context *const context,
 	case USBD_MSG_CONFIGURATION:
 		atomic_set(&usb_configured, message->status != 0);
 		if (message->status != 0) {
-			uart_irq_rx_enable(diagnostic_uart);
+			err = diagnostic_log_enable(atomic_get(&diagnostic_enabled) ?
+				LOG_LEVEL_INF : LOG_LEVEL_NONE);
+			if (err == 0) {
+				uart_irq_rx_enable(diagnostic_uart);
+			}
 		} else {
-			diagnostic_disable(false);
+			diagnostic_output_disable();
 			uart_irq_rx_disable(diagnostic_uart);
 			k_msgq_purge(&diagnostic_command_queue);
 		}
@@ -364,9 +376,9 @@ int diagnostics_init(void)
 	if (diagnostic_log_backend == NULL) {
 		return -ENODEV;
 	}
-	/* Runtime filters otherwise keep their compiled levels even while the
-	 * only backend is inactive, which would waste CPU and fill the deferred
-	 * log buffer. Keep every source at NONE until an uppercase D arrives.
+	/* Keep background logs silent until D, including while the UART backend
+	 * is active for raw command replies. The backend starts on USB
+	 * configuration and stops when the host disconnects.
 	 */
 	for (uint32_t source = 0U; source < log_src_cnt_get(0); ++source) {
 		(void)log_filter_set(diagnostic_log_backend, 0, source,
